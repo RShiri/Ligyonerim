@@ -1,0 +1,17 @@
+# LIGYONERIM pipeline dependencies.
+#   pip install -r requirements.txt
+
+# --- FotMob layer (legion/fotmob.py) ---
+requests
+curl_cffi>=0.7      # browser TLS fingerprint; FotMob's edge 403s a plain requests call
+
+# --- WhoScored event scrape (legion/scrape_whoscored.py) ---
+selenium            # the default driver path; Selenium Manager resolves chromedriver
+undetected-chromedriver   # optional, opt in with LEGION_USE_UC=1 (broken on Chrome 149+)
+
+# --- Auto-deploy (legion/git_ops.py) ---
+python-dotenv       # required for .env to be read at all; without it GIT_TOKEN stays unset
+
+# --- Optional model upgrade ---
+# lightgbm          # xg_core / xg_core_v3 use the full GBM blend when present,
+#                   # and their calibrated pure-python path when it isn't

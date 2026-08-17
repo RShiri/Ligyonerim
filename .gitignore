@@ -1,0 +1,20 @@
+# Raw WhoScored scrapes: megabytes per match, fully reproducible from the scraper.
+# Only the derived site/data/*.js files are published.
+legion/matches/
+
+# Raw FotMob profile dumps are an intermediate artifact; the ids resolved from them
+# (legion/players_ids.json) ARE tracked, so a resolve done once is shared.
+legion/profiles/
+
+# Credentials
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+
+# Logs
+*.log
