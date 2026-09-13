@@ -34,9 +34,32 @@
     return Math.round(100 * below / values.length);
   }
 
+  /* The league and club the season's DATA belongs to: the competition and club that
+     appear most in the match table. A season with two spells (Villarreal then
+     Fiorentina) may have matches from only one of them, and the peer pool has to be
+     the one those matches were played in — not whichever spell the timeline lists last. */
+  function mostCommon(rows, key) {
+    var n = {}, best = null;
+    rows.forEach(function (m) {
+      var v = m[key];
+      if (!v) return;
+      n[v] = (n[v] || 0) + 1;
+      if (best === null || n[v] > n[best]) best = v;
+    });
+    return best;
+  }
+  function dataLeague(d) {
+    return mostCommon(d.matches || [], "comp") ||
+      (d.spells.length ? d.spells[d.spells.length - 1].league : null);
+  }
+  function dataClub(d) {
+    return mostCommon(d.matches || [], "club") ||
+      (d.spells.length ? d.spells[d.spells.length - 1].club : null);
+  }
+
   function poolFor(d, peers) {
     if (!peers) return { rows: [], label: "אין מאגר השוואה לליגה הזו" };
-    var club = d.spells.length ? d.spells[d.spells.length - 1].club : null;
+    var club = dataClub(d);
     if (state.group === "team") {
       return {
         rows: peers.players.filter(function (r) { return r.team === club; }),
@@ -121,9 +144,9 @@
     return '<div class="card"><h2>' + C.esc(a.name_he) + " מול " + C.esc(b.name_he) + "</h2>" +
       '<div class="sub">כל המספרים ל־90 דקות, עונת ' + a.season + ".</div>" +
       '<div class="legend" style="margin-block:0 14px"><span><i style="background:' + a.accent +
-      '"></i>' + C.esc(a.name_he) + " · " + C.esc(a.spells[a.spells.length - 1].club) + "</span>" +
+      '"></i>' + C.esc(a.name_he) + " · " + C.esc(dataClub(a) || "") + "</span>" +
       '<span><i style="background:' + b.accent + '"></i>' + C.esc(b.name_he) + " · " +
-      C.esc(b.spells[b.spells.length - 1].club) + "</span></div>" + rows + "</div>";
+      C.esc(dataClub(b) || "") + "</span></div>" + rows + "</div>";
   }
 
   function render() {
@@ -211,7 +234,7 @@
     C.loadSeason(state.slug, state.season).then(function (d) {
       state.data = d;
       if (!d) { render(); return; }
-      var league = d.spells.length ? d.spells[d.spells.length - 1].league : null;
+      var league = dataLeague(d);
       if (!league) { state.peers = null; render(); return; }
       C.loadPeers(league, state.season).then(function (pool) {
         state.peers = pool;

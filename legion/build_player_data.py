@@ -131,6 +131,7 @@ def _resolve_pid(mcd, p):
 
 
 def build(slug, season, quiet=False):
+    """Raw WhoScored scrapes under legion/matches/<slug>/<season>/ → one season file."""
     p = reg.load_resolved_ids()[slug]
     raw_dir = reg.raw_dir(slug, season)
     files = sorted(glob.glob(os.path.join(raw_dir, "*.json")))
@@ -138,13 +139,6 @@ def build(slug, season, quiet=False):
         if not quiet:
             print(f"  {p['name_en']:16s} {season}: no scraped matches")
         return None
-
-    role = p["role"]
-    matches, shots, passes, dribs, gks = [], [], [], [], []
-    tot = dict(apps=0, minutes=0, goals=0, assists=0, xg=0.0, xa=0.0, shots=0,
-               sot=0, key_passes=0, passes=0, passes_ok=0, dribbles=0,
-               dribbles_ok=0, saves=0, conceded=0, psxg=0.0, clean_sheets=0,
-               high_claims=0, sweeps=0, rating_sum=0.0, rating_n=0)
 
     rows = []
     for path in files:
@@ -154,21 +148,57 @@ def build(slug, season, quiet=False):
             continue
         side = _side_of(mcd, pid)
         hdr = _match_header(mcd, side)
-        ex = xm.extract_player(mcd, pid, role=role)
-        rows.append((hdr["date"], path, mcd, pid, hdr, ex))
-
-    rows.sort(key=lambda r: (r[0] or "", r[1]))
-
-    for mi, (_date, path, mcd, pid, hdr, ex) in enumerate(rows):
-        t = ex["tally"]
-        mins = _minutes_played(mcd, pid)
-        rating = _rating(mcd, pid)
         lg = (mcd.get("_legion") or {})
+        rows.append(dict(
+            id=lg.get("match_id") or os.path.basename(path)[:-5],
+            sort=(hdr["date"] or "", path), hdr=hdr,
+            comp=lg.get("league") or mcd.get("league") or "",
+            mins=_minutes_played(mcd, pid), rating=_rating(mcd, pid),
+            ex=xm.extract_player(mcd, pid, role=p["role"])))
+
+    doc = assemble(p, season, rows, provenance="whoscored+xg_core_v3")
+    path = write(slug, season, doc)
+    if not quiet:
+        t = doc["totals"]
+        print(f"  {p['name_en']:16s} {season}: {t['apps']:2d} matches, "
+              f"{len(doc['shots']):3d} shots, {len(doc['passes']):5d} passes → {path}")
+    return doc
+
+
+def assemble(p, season, rows, provenance, spells=None, source=None):
+    """Pack per-match extractions into the shipped season document.
+
+    `rows` is one dict per match the player took part in, whatever produced it (the
+    raw scrape above, or a sibling site's derived match file in `sync_siblings.py`):
+
+        id      match id (string)
+        sort    sort key, (date, tiebreak)
+        hdr     dict(date, home, away, score, club, opp, is_home)   — see _match_header
+        comp    competition name for the match table
+        mins    minutes played
+        rating  WhoScored rating or None
+        ex      xg_model.extract_player() output: shots/passes/dribbles/gk + tally
+
+    `spells` overrides the registry's season timeline (the sync uses it when a sibling
+    shows a club the registry does not list yet); `source` is free-form provenance
+    detail (which repo, which commit) carried on the document as-is.
+    """
+    role = p["role"]
+    rows = sorted(rows, key=lambda r: r["sort"])
+    matches, shots, passes, dribs, gks = [], [], [], [], []
+    tot = dict(apps=0, minutes=0, goals=0, assists=0, xg=0.0, xa=0.0, shots=0,
+               sot=0, key_passes=0, passes=0, passes_ok=0, dribbles=0,
+               dribbles_ok=0, saves=0, conceded=0, psxg=0.0, clean_sheets=0,
+               high_claims=0, sweeps=0, rating_sum=0.0, rating_n=0)
+
+    for mi, row in enumerate(rows):
+        hdr, ex, mins, rating = row["hdr"], row["ex"], row["mins"], row["rating"]
+        t = ex["tally"]
         matches.append({
-            "id": lg.get("match_id") or os.path.basename(path)[:-5],
+            "id": row["id"],
             "date": hdr["date"], "opp": hdr["opp"], "club": hdr["club"],
             "home": 1 if hdr["is_home"] else 0, "score": hdr["score"],
-            "comp": lg.get("league") or mcd.get("league") or "",
+            "comp": row.get("comp") or "",
             "min": mins, "g": t["goals"], "a": t["assists"],
             "xg": round(t["xg"], 2), "xa": round(t["xa"], 2),
             "sh": t["shots"], "kp": t["key_passes"],
@@ -218,16 +248,16 @@ def build(slug, season, quiet=False):
             tot["rating_n"] += 1
 
     doc = _finish(p, season, tot, matches, shots, passes, dribs, gks,
-                  provenance="whoscored+xg_core_v3")
-    path = write(slug, season, doc)
-    if not quiet:
-        print(f"  {p['name_en']:16s} {season}: {tot['apps']:2d} matches, "
-              f"{len(shots):3d} shots, {len(passes):5d} passes → {path}")
+                  provenance=provenance, spells=spells)
+    if source:
+        doc["source"] = source
     return doc
 
 
-def _finish(p, season, tot, matches, shots, passes, dribs, gks, provenance):
+def _finish(p, season, tot, matches, shots, passes, dribs, gks, provenance, spells=None):
     """Assemble the shipped document: totals, per-90 rates and the event arrays."""
+    if spells is None:
+        spells = reg.spells_in(p["slug"], season)
     mins = max(tot["minutes"], 1)
     per90 = {k: round(tot[k] * 90.0 / mins, 3) for k in
              ("goals", "assists", "shots", "key_passes", "dribbles_ok", "saves")}
@@ -258,8 +288,8 @@ def _finish(p, season, tot, matches, shots, passes, dribs, gks, provenance):
         "slug": p["slug"], "season": season, "role": p["role"],
         "name_he": p["name_he"], "name_en": p["name_en"], "accent": p["accent"],
         "pos_he": p["pos_he"], "provenance": provenance,
-        "spells": [{k: sp[k] for k in ("club", "league", "country", "from", "to", "note")}
-                   for sp in reg.spells_in(p["slug"], season)],
+        "spells": [{k: sp.get(k) for k in ("club", "league", "country", "from", "to", "note")}
+                   for sp in spells],
         "totals": totals, "matches": matches,
         "shots": shots, "passes": passes, "dribbles": dribs, "gk": gks,
     }
