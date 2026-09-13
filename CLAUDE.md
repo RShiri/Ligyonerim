@@ -8,17 +8,26 @@ central entity is a **player**, not a match or a league.
 - **GitHub:** https://github.com/RShiri/Ligyonerim
 - **Full plan (Hebrew):** `PLAN.md`
 
-## CURRENT STATE (2026-08)
+## CURRENT STATE (2026-09)
 
 - **Pipeline and site are complete.** Every builder runs; the site renders all views.
-- **The shipped data is DEMO data.** The build environment blocks egress to
+- **Three player-seasons are REAL, synced from the sibling sites.** XLALIGA and XEPL
+  scrape whole leagues and publish derived per-match files; `legion/sync_siblings.py`
+  rebuilds any of our player-seasons they cover (Solomon: Fulham 22/23 and Tottenham
+  23/24 from XEPL, Villarreal 25/26 from XLALIGA) plus league-wide peer pools for the
+  compare page. **`.github/workflows/sync-siblings.yml` runs it daily** and commits to
+  `main` when anything changed — this is the only automatic refresh the site has.
+  Khalaili's Crystal Palace 26/27 appears by itself once XEPL scrapes that season.
+- **Everything else is still DEMO data.** The build environment blocks egress to
   `fotmob.com`, `whoscored.com`, `understat.com` and `fbref.com`, so no real scrape was
-  ever run here. Files carry `provenance: "demo"`, `build_index.py` sets a top-level
-  `demo: true`, and the site shows a red banner plus a per-panel badge. Replacing it is
-  two commands (below) — nothing about the demo data is load-bearing.
+  ever run here. Demo files carry `provenance: "demo"`; `build_index.py` sets
+  `demo: true` + `mixed: true`, and the site shows the red banner plus a per-panel badge
+  on demo seasons only. Replacing the rest is two commands (below).
 - **Player/club facts in `legion/players.py` are real** and were verified from public
-  reporting in Aug 2026 (see `DATA_SOURCES.md`): Gloukh at Ajax, Solomon to West Ham,
-  Khalaili to Crystal Palace, Peretz at Southampton.
+  reporting in Aug–Sep 2026 (see `DATA_SOURCES.md`): Gloukh at Ajax, Solomon to West
+  Ham (in the **Championship** — West Ham went down in 25/26), Khalaili to Crystal
+  Palace, Peretz at Southampton. Solomon's 25/26 is two spells: Villarreal, then
+  Fiorentina from January.
 
 ## Repo layout
 
@@ -37,14 +46,25 @@ site/                      the website (static, no build step)
     <slug>/<season>.js     one season: totals, matches, packed event arrays
     _peers/<league>_<season>.js   peer pool for the compare page
 legion/                    the pipeline (see README for the commands)
+  sync_siblings.py         rebuild our seasons from XLALIGA / XEPL's published match files
+  siblings/                sparse checkouts of those repos (git-ignored, ~700 MB)
+.github/workflows/
+  sync-siblings.yml        daily: sync → build_index → commit to main if changed
 xg_core/                   pass-level xA model  (vendored from XLALIGA)
 xg_core_v3/                23-feature xG model  (vendored from XLALIGA)
 ```
 
 ## Data model
 
-Three layers, cheapest first:
+Four layers, cheapest first:
 
+0. **Sibling sites** (`sync_siblings.py`, no browser, no scraping) — XLALIGA and XEPL
+   already hold WhoScored-derived per-match files (`<dashboard>/matches_detail/<id>.js`:
+   every shot with v3 xG + goal-mouth spot, every pass with end point and
+   key/assist/cross/through flags, take-ons, line-ups with minutes and ratings) and a
+   `players.js` keyed by WhoScored player id. That is enough to feed
+   `build_player_data.assemble()` directly, so any of ours in La Liga or the Premier
+   League never needs the layers below.
 1. **Profile** (`fotmob.py`, no browser) — career/season totals per competition.
 2. **Schedule** — the club's fixture list, walked per spell.
 3. **Events** (`scrape_whoscored.py`, needs Chrome) — the only layer that can draw maps.
@@ -59,6 +79,15 @@ defined once in `legion/build_player_data.py` (`SHOT_COLS` / `PASS_COLS` / `DRIB
 **Change one, change the other** — nothing enforces it at run time.
 
 ## How to refresh
+
+From the siblings (what the daily workflow does; works anywhere with git + Python):
+
+```bash
+py legion/sync_siblings.py --fetch      # sparse-clone/update XLALIGA + XEPL, rebuild covered seasons
+py legion/build_index.py
+```
+
+Everything else needs a machine with Chrome and open egress:
 
 ```bash
 py legion/fotmob.py --resolve --profile --all
@@ -95,12 +124,41 @@ py legion/git_ops.py -m "refresh 2026-27"                  # or commit by hand
   player seen in the matches we scraped — that is most of a league's starters, not the
   whole league. The pool file carries `matches`/`teams` and the page prints the
   coverage. Don't present it as league-wide.
+- **The sibling sync identifies a player by id, then by exact alias — never by
+  similarity.** `players.js` in the siblings carries WhoScored ids; `players.py` has
+  `aliases`, the exact spellings the siblings print, used only while the id is unknown
+  and written back to `players_ids.json` on first hit. Add a spelling if a sibling
+  prints one we do not list (they strip accents, not fold them: Ødegaard → "degaard").
+- **Synced xG is the sibling's; synced xA is rescaled.** The sibling ran the same
+  `xg_core_v3` over the full event stream, so its per-shot xG is taken verbatim. It only
+  publishes per-player, per-match xA totals, but the chance-creation map needs per-pass
+  xA — so each pass is scored with the vendored `xg_core` model from geometry + the four
+  qualifiers the sibling kept, then the match's passes are scaled to sum to the
+  sibling's figure. Totals agree with the sibling site; the split is an estimate.
+- **Do not stamp volatile facts into synced files.** `source` on a synced document is
+  just `{sibling, repo}`; the sibling's commit is printed in the run log. Stamping the
+  commit or a sync date would make the daily job commit churn on every sibling push.
+  `build_index.py` keeps its old `built` timestamp for the same reason when nothing
+  else changed.
+- **XLALIGA's match files still say `stage: "Group Stage"`** (World Cup heritage).
+  The sync labels competitions from its own `SIBLINGS` table, never from that field.
+- **Sibling peer pools are league-wide (380 matches), scraped pools are not.** Both use
+  the same file format; the page prints the match count either way. Solomon is absent
+  from his own La Liga pool because 181 minutes is under the 450-minute floor — that is
+  the rule working, not a bug.
+- **The compare page picks the pool from the season's matches, not the last spell.**
+  Solomon 25/26 lists Villarreal then Fiorentina but only has La Liga matches, so
+  `compare.js` uses the most common `comp`/`club` in the match table.
 - **The demo generator does not use the real xG model.** `make_demo_data._shot_xg_shape`
   is a transparent distance/angle curve on purpose: running the calibrated model over
   fabricated coordinates would dress invented numbers in its authority.
 
 ## Ideas / next steps
 
+- Have XLALIGA / XEPL fire a `repository_dispatch` at this repo after their own pushes,
+  so the sync runs minutes after a scrape instead of on the next daily tick.
+- Gloukh (Eredivisie), Peretz (Bundesliga / Championship) and Khalaili (Belgium) have no
+  sibling site; a scrape is still the only way to get them off demo data.
 - Add Understat as a second xG source for cross-checking (its per-shot xG covers the
   big five leagues; Belgium and Austria it does not).
 - Club crests and player photos on the hub cards.

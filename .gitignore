@@ -18,3 +18,7 @@ env/
 
 # Logs
 *.log
+
+# Sparse checkouts of the sibling sites (XLALIGA, XEPL) made by legion/sync_siblings.py
+# --fetch: hundreds of megabytes of their match files, re-fetched on every sync.
+legion/siblings/

@@ -166,33 +166,43 @@ def build(season):
                 print(f"  ! {path}: {exc}")
     if not acc:
         return 0
-    os.makedirs(OUT_DIR, exist_ok=True)
     written = 0
     for league, pool in acc.items():
-        rows = []
-        for pid, rec in pool["players"].items():
-            if rec["minutes"] < MIN_MINUTES:
-                continue
-            rows.append({"id": pid, "name": rec["name"], "team": rec["team"],
-                         "pos": rec["pos"], "minutes": rec["minutes"],
-                         "apps": rec["apps"], "goals": rec["goals"],
-                         "assists": rec["assists"], "xg": round(rec["xg"], 2),
-                         "xa": round(rec["xa"], 2), "per90": _per90(rec)})
-        rows.sort(key=lambda r: -r["minutes"])
-        doc = {"league": league, "season": season, "matches": len(pool["matches"]),
-               "teams": sorted(pool["teams"]), "min_minutes": MIN_MINUTES,
-               "provenance": "whoscored+xg_core_v3", "players": rows}
-        key = _slugify(league) + "_" + season
-        path = os.path.join(OUT_DIR, key + ".js")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write("window.LEG=window.LEG||{};window.LEG.peers=window.LEG.peers||{};\n")
-            fh.write("window.LEG.peers[" + json.dumps(key) + "]=")
-            json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
-            fh.write(";\n")
-        print(f"  {league:22s} {season}: {len(rows):3d} peers from "
-              f"{len(pool['matches'])} matches → {os.path.relpath(path, ROOT)}")
+        write_pool(league, season, pool["players"], len(pool["matches"]),
+                   pool["teams"], provenance="whoscored+xg_core_v3")
         written += 1
     return written
+
+
+def write_pool(league, season, players, n_matches, teams, provenance):
+    """Write one peer-pool file. `players` maps a player id to the accumulator record
+    `aggregate_match` fills (name/team/pos/minutes/apps/goals/assists/xg/xa/shots/
+    key_passes/passes/passes_ok/dribbles/dribbles_ok). Shared with `sync_siblings.py`,
+    which fills the same records from a sibling site's match files."""
+    os.makedirs(OUT_DIR, exist_ok=True)
+    rows = []
+    for pid, rec in players.items():
+        if rec["minutes"] < MIN_MINUTES:
+            continue
+        rows.append({"id": pid, "name": rec["name"], "team": rec["team"],
+                     "pos": rec["pos"], "minutes": rec["minutes"],
+                     "apps": rec["apps"], "goals": rec["goals"],
+                     "assists": rec["assists"], "xg": round(rec["xg"], 2),
+                     "xa": round(rec["xa"], 2), "per90": _per90(rec)})
+    rows.sort(key=lambda r: -r["minutes"])
+    doc = {"league": league, "season": season, "matches": n_matches,
+           "teams": sorted(teams), "min_minutes": MIN_MINUTES,
+           "provenance": provenance, "players": rows}
+    key = _slugify(league) + "_" + season
+    path = os.path.join(OUT_DIR, key + ".js")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("window.LEG=window.LEG||{};window.LEG.peers=window.LEG.peers||{};\n")
+        fh.write("window.LEG.peers[" + json.dumps(key) + "]=")
+        json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
+        fh.write(";\n")
+    print(f"  {league:22s} {season}: {len(rows):3d} peers from "
+          f"{n_matches} matches → {os.path.relpath(path, ROOT)}")
+    return path
 
 
 def _slugify(s):

@@ -41,6 +41,16 @@ def _read_season_file(path):
         return None
 
 
+def _read_index(path):
+    if not os.path.exists(path):
+        return None
+    m = re.search(r"index\s*=\s*(\{.*\})\s*;\s*$", open(path, encoding="utf-8").read(), re.S)
+    try:
+        return json.loads(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
 def main():
     players, any_demo, any_real = [], False, False
     for slug in reg.ORDER:
@@ -64,6 +74,8 @@ def main():
                 "rating": t.get("rating"),
                 "matches": len(doc.get("matches", [])),
             }
+            if doc.get("source"):
+                row["source"] = doc["source"]
             if doc.get("role") == "GK" and t.get("gk"):
                 row["gk"] = {k: t["gk"][k] for k in
                              ("saves", "conceded", "goals_prevented", "save_pct",
@@ -97,6 +109,12 @@ def main():
     }
     os.makedirs(DATA, exist_ok=True)
     path = os.path.join(DATA, "_index.js")
+    # Keep the old timestamp when nothing else changed, so an unattended rebuild (the
+    # sibling sync runs daily) does not produce a commit whose only diff is the clock.
+    prev = _read_index(path)
+    if prev and {k: v for k, v in prev.items() if k != "built"} == \
+            {k: v for k, v in doc.items() if k != "built"}:
+        doc["built"] = prev["built"]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("window.LEG=window.LEG||{};window.LEG.index=")
         json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))

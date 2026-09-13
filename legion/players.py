@@ -14,6 +14,13 @@ to show both segments and a combined total. Each spell carries its own club, lea
 (once known) the club's id at each source, because the match schedule is fetched per
 club, not per player.
 
+`aliases` is the one place a NAME is allowed to identify a player: the exact spellings
+under which the sibling sites (XLALIGA, XEPL) publish him, used by `sync_siblings.py`
+only when the WhoScored id is still unknown, and only as a whole-string match after
+accent folding. Add a spelling when a sibling prints one we do not list; never widen
+this into a similarity match. A player matched by alias gets his WhoScored id written
+back into `players_ids.json`, after which the id is what identifies him.
+
 Source ids marked `None` below are filled by `legion/fotmob.py --resolve`, which runs
 FotMob's search endpoint once per player and writes the ids back into this file's
 companion `players_ids.json`. Nothing here is invented: the club/league/season facts
@@ -56,10 +63,14 @@ PLAYERS = {
         "accent": "#7c3aed",
         "ids": {"fotmob": 822237, "whoscored": 345022, "understat": None,
                 "fbref": "886f9aac", "transfermarkt": 396638},
+        "aliases": ["Manor Solomon"],
         "spells": [
-            _spell("2026-27", "West Ham United", "Premier League", "ENG",
-                   note="עבר מטוטנהאם באוגוסט 2026"),
-            _spell("2025-26", "Fiorentina", "Serie A", "ITA", note="השאלה מטוטנהאם"),
+            _spell("2026-27", "West Ham United", "Championship", "ENG",
+                   note="עבר מטוטנהאם באוגוסט 2026, אחרי ירידת ווסטהאם"),
+            _spell("2025-26", "Villarreal", "La Liga", "ESP", to_month=1,
+                   note="השאלה מטוטנהאם, מחצית ראשונה"),
+            _spell("2025-26", "Fiorentina", "Serie A", "ITA", from_month=1,
+                   note="השאלה מטוטנהאם, מחצית שנייה"),
             _spell("2024-25", "Leeds United", "Championship", "ENG", note="השאלה מטוטנהאם"),
             _spell("2023-24", "Tottenham Hotspur", "Premier League", "ENG"),
             _spell("2022-23", "Fulham", "Premier League", "ENG", note="השאלה משחטאר"),
@@ -78,6 +89,7 @@ PLAYERS = {
         "accent": "#0ea5e9",
         "ids": {"fotmob": None, "whoscored": None, "understat": None,
                 "fbref": None, "transfermarkt": None},
+        "aliases": ["Daniel Peretz"],
         "spells": [
             _spell("2026-27", "Southampton", "Championship", "ENG",
                    note="נרכש מבאיירן ביוני 2026"),
@@ -102,6 +114,7 @@ PLAYERS = {
         "accent": "#ef4444",
         "ids": {"fotmob": None, "whoscored": None, "understat": None,
                 "fbref": "638ddf68", "transfermarkt": 945021},
+        "aliases": ["Anan Khalaili", "Anan Khalayli"],
         "spells": [
             _spell("2026-27", "Crystal Palace", "Premier League", "ENG",
                    note="נרכש מיוניון סן־ז׳ילואז באוגוסט 2026"),
@@ -123,6 +136,7 @@ PLAYERS = {
         "accent": "#22c55e",
         "ids": {"fotmob": 1337911, "whoscored": None, "understat": None,
                 "fbref": None, "transfermarkt": 930571},
+        "aliases": ["Oscar Gloukh"],
         "spells": [
             _spell("2026-27", "Ajax", "Eredivisie", "NED"),
             _spell("2025-26", "Ajax", "Eredivisie", "NED"),
